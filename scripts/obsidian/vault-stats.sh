@@ -69,7 +69,8 @@ fi
 : > "$tmp/linked-by.txt"
 while IFS= read -r f; do
   grep -oh '\[\[[^]]*\]\]' "$VAULT/$f" 2>/dev/null \
-    | sed -e 's|^\[\[||' -e 's|\]\]$||' -e 's/|.*//' -e 's/#.*//' -e 's|^ *||' -e 's| *$||' \
+    | sed -e 's|^\[\[||' -e 's|\]\]$||' -e 's/|.*//' -e 's/#.*//' \
+             -e 's/\\\{1,\}$//' -e 's|^ *||' -e 's| *$||' \
     | grep -v '^$' \
     | awk -v src="$f" '{ printf "%s\t%s\n", $0, src }' >> "$tmp/linked-by.txt" || true
 done < "$tmp/notes.txt"
@@ -110,10 +111,16 @@ else
 fi
 
 # --- タグ -------------------------------------------------------------------
+# URL のフラグメント (…/edit#gid=0) と CSS の色コード (#ff7a3c) はタグではないので除く。
+# 「今日の分。#日報」のように日本語の句読点に続くタグは拾う。
 printf '\n=== 5. よく使われているタグ 上位 20 ===\n'
 tags="$(while IFS= read -r f; do
-  grep -oh '#[A-Za-z0-9_/ぁ-んァ-ヶ一-龠ー-]\{1,\}' "$VAULT/$f" 2>/dev/null || true
-done < "$tmp/notes.txt" | sort | uniq -c | sort -rn | head -20)"
+  grep -ohE '(^|[^A-Za-z0-9=/_.?&#-])#[-A-Za-z0-9_/ぁ-んァ-ヶ一-龠ー]{1,}' "$VAULT/$f" 2>/dev/null || true
+done < "$tmp/notes.txt" \
+  | sed -E 's/^[^#]*#/#/' \
+  | grep -vE '^#[0-9]+$' \
+  | grep -viE '^#[0-9a-f]{3}$|^#[0-9a-f]{6}$' \
+  | sort | uniq -c | sort -rn | head -20)"
 if [ -z "$tags" ]; then
   printf 'なし\n'
 else
