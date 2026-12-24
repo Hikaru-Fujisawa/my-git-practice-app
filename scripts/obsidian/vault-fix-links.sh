@@ -106,8 +106,20 @@ printf '=== 直せるリンク（パスだけが古いもの） ===\n'
 if [ ! -s "$tmp/plan.txt" ]; then
   printf 'なし\n'
 else
-  awk -F'\t' '{ printf "%s\n  [[%s]]\n    -> [[%s]]\n", $1, $2, $3 }' "$tmp/plan.txt"
-  printf '\n書き換え対象: %s 箇所 / %s ファイル\n' \
+  # 1 組のリンク先が同じファイル内に何十回も出てくることがあるので、
+  # 組み合わせの数ではなく実際の出現数を数えて見せる（-i を付けないので書き込まない）。
+  total=0
+  while IFS="$(printf '\t')" read -r file target newtarget; do
+    n="$(perl -CSDA -ne '
+      BEGIN { $old = shift; $new = shift; $n = 0 }
+      $n += s/\[\[\Q$old\E(?=[\]|#\\])/[[$new/g;
+      END { print $n }
+    ' "$target" "$newtarget" "$VAULT/$file")"
+    printf '%s 箇所  %s\n  [[%s]]\n    -> [[%s]]\n' "$n" "$file" "$target" "$newtarget"
+    total=$((total + n))
+  done < "$tmp/plan.txt"
+  printf '\n書き換え対象: %s 箇所（リンク先とファイルの組み合わせで %s 通り / %s ファイル）\n' \
+    "$total" \
     "$(wc -l < "$tmp/plan.txt" | tr -d ' ')" \
     "$(cut -f1 "$tmp/plan.txt" | LC_ALL=C sort -u | wc -l | tr -d ' ')"
 fi
