@@ -54,7 +54,24 @@ cut -f1 "$tmp/linked-by.txt" | LC_ALL=C sort -u > "$tmp/links.txt"
   sed -e 's|.*/||' -e 's|\.md$||' "$tmp/all-files.txt"
 } | LC_ALL=C sort -u > "$tmp/index.txt"
 
-LC_ALL=C comm -23 "$tmp/links.txt" "$tmp/index.txt" > "$tmp/broken.txt" || true
+# リンクの解決可否を判定する。Obsidian は [[target]] を
+#   1) vault ルートからのパス  2) リンク元ノートからの相対パス
+# のどちらでも解決するので、両方を試して、どちらでも解決できないものだけを
+# 未解決として扱う。これを見ないと、同じフォルダ内を相対で指している
+# 生きたリンクまで「リンク切れ」として誤検出する。
+awk -F'\t' '
+  NR == FNR { idx[$0] = 1; next }
+  {
+    target = $1; src = $2
+    if (target in idx) next
+    dir = src; sub(/\/[^\/]*$/, "", dir)
+    if (dir == src) dir = ""
+    cand = (dir == "" ? target : dir "/" target)
+    if (cand in idx) next
+    print target "\t" src
+  }
+' "$tmp/index.txt" "$tmp/linked-by.txt" > "$tmp/unresolved.txt"
+cut -f1 "$tmp/unresolved.txt" | LC_ALL=C sort -u > "$tmp/broken.txt"
 
 if [ ! -s "$tmp/broken.txt" ]; then
   printf 'リンク切れはありません。\n'
@@ -77,7 +94,7 @@ while IFS= read -r target; do
     if [ "$newtarget" = "$target" ]; then
       continue
     fi
-    awk -F'\t' -v t="$target" '$1 == t { print $2 }' "$tmp/linked-by.txt" | LC_ALL=C sort -u \
+    awk -F'\t' -v t="$target" '$1 == t { print $2 }' "$tmp/unresolved.txt" | LC_ALL=C sort -u \
       | awk -v t="$target" -v nt="$newtarget" '{ printf "%s\t%s\t%s\n", $0, t, nt }' >> "$tmp/plan.txt"
   else
     printf '%s\t%s\n' "$target" "$n" >> "$tmp/unfixable.txt"

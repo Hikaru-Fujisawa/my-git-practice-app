@@ -84,13 +84,31 @@ cut -f1 "$tmp/linked-by.txt" | LC_ALL=C sort -u > "$tmp/links.txt"
   sed -e 's|.*/||' -e 's|\.md$||' "$tmp/all-files.txt"
 } | LC_ALL=C sort -u > "$tmp/index.txt"
 
+# リンクの解決可否を判定する。Obsidian は [[target]] を
+#   1) vault ルートからのパス  2) リンク元ノートからの相対パス
+# のどちらでも解決するので、両方を試して、どちらでも解決できないものだけを
+# 未解決として扱う。これを見ないと、同じフォルダ内を相対で指している
+# 生きたリンクまで「リンク切れ」として誤検出する。
+awk -F'\t' '
+  NR == FNR { idx[$0] = 1; next }
+  {
+    target = $1; src = $2
+    if (target in idx) next
+    dir = src; sub(/\/[^\/]*$/, "", dir)
+    if (dir == src) dir = ""
+    cand = (dir == "" ? target : dir "/" target)
+    if (cand in idx) next
+    print target "\t" src
+  }
+' "$tmp/index.txt" "$tmp/linked-by.txt" > "$tmp/unresolved.txt"
+
 printf '\n=== 3. リンク切れ ===\n'
-broken="$(LC_ALL=C comm -23 "$tmp/links.txt" "$tmp/index.txt" || true)"
+broken="$(cut -f1 "$tmp/unresolved.txt" | LC_ALL=C sort -u)"
 if [ -z "$broken" ]; then
   printf 'なし（%s 本のリンクはすべて解決できました）\n' "$(wc -l < "$tmp/links.txt" | tr -d ' ')"
 else
   printf '%s\n' "$broken" | head -40 | while IFS= read -r b; do
-    src="$(grep -F "$(printf '%s\t' "$b")" "$tmp/linked-by.txt" | cut -f2 | sort -u | head -3 | tr '\n' ',' | sed 's|,$||')"
+    src="$(awk -F'\t' -v t="$b" '$1 == t { print $2 }' "$tmp/unresolved.txt" | sort -u | head -3 | tr '\n' ',' | sed 's|,$||')"
     printf '[[%s]]  <- %s\n' "$b" "$src"
   done
   printf '\n合計 %s 本\n' "$(printf '%s\n' "$broken" | wc -l | tr -d ' ')"
@@ -121,7 +139,8 @@ tags="$(sed -e "s|^|$VAULT/|" "$tmp/notes.txt" | tr '\n' '\0' \
   | xargs -0 perl -CSD -ne 'while (/(?<![A-Za-z0-9=\/_.?&#-])#([\w\/-]+)/g) { print "#$1\n" }' 2>/dev/null \
   | grep -vE '^#[0-9]+$' \
   | grep -viE '^#[0-9a-f]{3}$|^#[0-9a-f]{6}$' \
-  | sort | uniq -c | sort -rn | head -20)"
+  | sort | uniq -c | sort -rn | head -20 || true)"
+# ↑ タグが 1 つも無いと grep が「該当なし」で 1 を返し、pipefail で落ちるため || true
 if [ -z "$tags" ]; then
   printf 'なし\n'
 else
